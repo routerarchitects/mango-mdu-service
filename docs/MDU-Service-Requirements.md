@@ -15,7 +15,7 @@ This document specifies required behavior, not verified existing functionality. 
 ### PMS and occupancy
 
 - **MDU-MDU-01:** Require PMS verification in current baseline. Validate property/apartment via OWPROV and authorized PMS scope; one current eligible occupancy per apartment. Tenant ID/apartment number is not a credential.
-- **MDU-MDU-02:** Support assign/read/revoke tenant using immutable occupancy ID, external occupancy reference, approved email, effective dates and version/ETag. Reject stale updates, conflicts and future occupancy before eligibility/prior cleanup. Prevent stale configuration delivery and retries from superseding newer desired configurations, including after device reconnect.
+- **MDU-MDU-02:** Support assign/read/revoke tenant using immutable occupancy ID, external occupancy reference, approved email, effective dates and version/ETag. Reject stale updates, conflicts and future occupancy before eligibility/prior cleanup. Do not activate network access for a replacement occupancy until the previous occupancy's credentials have been revoked and all associated network sessions have been disconnected or isolated.
 - **MDU-MDU-03:** Use idempotent scoped PMS operations. Move-out invalidates pending registration, association and access; retain history and fence stale work against replacement occupancy.
 
 ### Durable registration
@@ -107,6 +107,7 @@ OWSEC identity; OWPROV subscriber/infrastructure and desired config; Billing com
 | AC-MDU-13 | Successful RADIUS provisioning followed by gateway configuration failure must not grant unauthorized internet or private LAN access. Activation remains pending until the required policies are successfully applied. |
 | AC-MDU-14 | When Billing successfully creates a purchase but its API response is lost, MDU can recover the original purchase-to-occupancy binding without creating a duplicate purchase or activating a different occupancy. |
 | AC-MDU-15 | New registration using an existing subscriber email is rejected. Retrying the original authorized registration workflow succeeds without creating duplicate identities or subscriber records. |
+| AC-MDU-16 | Replacement occupancy network activation remains blocked until previous occupancy credential revocation and session disconnection or isolation are confirmed. |
 
 ## 7. Contract finalization / open items
 
