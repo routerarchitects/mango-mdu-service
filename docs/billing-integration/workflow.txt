@@ -218,11 +218,33 @@ Source pins: MDU deffd7cecd0f83e228902b0c200a8a4e31fb3e0d
     grants, cancel unfinished granting work and record gateway, RADIUS and
     Billing cleanup intents. Duplicate triggers reuse that generation and
     those intents. Access is denied even if cleanup is delayed.
-    Gateway and RADIUS dispatch their terminal fences for the old occupancy
-    and revocation generation even without an existing policy or PPSK. Each
-    confirms its fence and actual denial/absence or verified isolation.
-    RADIUSDesk owns targeted session disconnect and applicable AP/cache
-    enforcement. Persist operation-level confirmations independently.
+    Dispatch independent gateway and RADIUS terminal revocation
+    operations for the old occupancy and revocation generation,
+    even when no policy or credential was created.
+
+    Gateway confirms durable fencing and required enforcement
+    or independently verified secure isolation.
+
+    RADIUSDesk persists the terminal occupancy fence and
+    disables the credential or confirms authoritative absence.
+    MDU validates the original operationId, occupancyId,
+    accessGeneration and TERMINAL_OCCUPANCY scope, then checks
+    aggregateStatus=COMPLETED, execution.phase=COMPLETED,
+    execution.executionStatus=SUCCEEDED,
+    execution.evidenceValid=true,
+    fenceConfirmation.fenceConfirmed=true and either
+    credentialDisabled=true or credentialAbsent=true under
+    fenceConfirmation.
+
+    Persist mandatory RADIUS revocation confirmation without
+    waiting for an AP response. RADIUSDesk independently
+    discovers affected authentication records and performs
+    bounded best-effort Wi-Fi disconnect cleanup.
+
+    Optional disconnect failures do not reopen mandatory
+    revocation. Maintain independent gateway enforcement and
+    isolation requirements.
+
     Billing has an independent worker. If a purchase might have dispatched,
     POST /api/v1/commercial-cleanup with target_creation_correlation and
     original_access_generation, plus original tenant/root/occupancy, stable
@@ -250,12 +272,22 @@ Source pins: MDU deffd7cecd0f83e228902b0c200a8a4e31fb3e0d
     when known. Deny competing or foreign targets.
     Billing owns late settlement/financial compensation and confirms the
     original and any permitted corrected obligations.
-    Replacement has distinct occupancy/subscriber. Activate it only after
-    both network fences and actual enforcement or verified isolation of the
-    old generation are confirmed. Waiting for financial remediation does
-    not delay that network exit. Overall cleanup completes only after all
-    three requirements are confirmed. Changed enforcement scope reopens
-    reconciliation work while preserving historical checkpoints and
+    Replacement has a distinct occupancy and subscriber.
+    Activate it only after mandatory RADIUS revocation,
+    required gateway fencing and enforcement or verified
+    secure isolation, and all current authorization,
+    isolation and stale-intent checks succeed.
+
+    Optional Wi-Fi disconnect cleanup and unresolved Billing
+    financial remediation do not independently delay replacement
+    activation. Never infer physical Wi-Fi isolation from
+    mandatory RADIUS completion.
+
+    Overall cleanup requires gateway confirmation, mandatory
+    RADIUS revocation confirmation and commercial cleanup
+    confirmation. Optional disconnect retries continue
+    independently. Reconcile changed enforcement or isolation
+    scope while preserving completed mandatory history and
     protecting unrelated residents.
 
 14. Deliver in gates (TC-MDU-BILL-062 through TC-MDU-BILL-067)

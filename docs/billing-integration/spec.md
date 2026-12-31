@@ -20,7 +20,7 @@ Sources: [MDU routes, middleware and HTTP wiring](https://github.com/routerarchi
 
 ## 2. Ownership and authorization
 
-PMS supplies verified tenancy, approved email and record concurrency. OWSEC owns identities and token validation. OWPROV owns subscriber type, root/operator hierarchy, property and venue relationships, operator decisions and desired gateway policy. MDU owns occupancy authorization, association, accessGeneration, local network caps, workflow and readiness. Billing owns accounts, immutable commercial terms, assignments, payment, settlement, subscription, entitlement/resourceVersion and financial cleanup. OWGW delivers and reports application, OLG enforces forwarding/deadlines, and RADIUSDesk owns PPSK and Wi-Fi session enforcement.
+PMS supplies verified tenancy, approved email and record concurrency. OWSEC owns identities and token validation. OWPROV owns subscriber type, root/operator hierarchy, property and venue relationships, operator decisions and desired gateway policy. MDU owns occupancy authorization, association, accessGeneration, local network caps, workflow and readiness. Billing owns accounts, immutable commercial terms, assignments, payment, settlement, subscription, entitlement/resourceVersion and financial cleanup. OWGW delivers and reports application, OLG enforces forwarding/deadlines, and RADIUSDesk owns PPSK lifecycle management, mandatory credential revocation and independent best-effort Wi-Fi session disconnection.
 
 | Caller and operation | Required action and exact resource or proof | Denial/limits |
 | --- | --- | --- |
@@ -90,13 +90,67 @@ Persist occupancy/association, link and purchase intent, network policy readines
 
 ## 6. Move-out and commercial cleanup
 
-Under occupancy serialization, apply a due invalidation once: commit terminal REVOKED, increment generation once, invalidate association/grants, cancel unfinished granting work and insert independent gateway, RADIUS and Billing cleanup intents atomically. Persist future-effective invalidation and cutoff; changes and new grants must honor the applicable effective time. Reconcile due cutoffs on restart and deny expired occupancy even if the worker is late. Dispatch downstream network fences and confirm actual enforcement or verified secure isolation for the revoked occupancy/generation even when no policy/PPSK was ever created. RADIUSDesk owns aggregate client/AP session revocation and cache/roaming evidence. Neither network path waits for Billing.
+Under occupancy serialization, apply a due invalidation once: commit terminal REVOKED, increment generation once, invalidate association/grants, cancel unfinished granting work and insert independent gateway, RADIUS and Billing cleanup intents atomically. Persist future-effective invalidation and cutoff; changes and new grants must honor the applicable effective time. Reconcile due cutoffs on restart and deny expired occupancy even if the worker is late. Dispatch independent gateway and RADIUS revocation operations for the revoked occupancy and revocation generation even when no policy or PPSK was ever created. Gateway cleanup requires durable downstream fencing and confirmed application of the required revocation policy or independently verified secure isolation. Mandatory RADIUS revocation requires durable terminal occupancy fencing and confirmed credential disablement or authoritative credential absence. Neither network path waits for Billing.
+
+### 6.1 RADIUSDesk mandatory revocation and optional cleanup
+
+MDU initiates occupancy revocation through the authenticated RADIUSDesk revocation API using the stable operationId, original occupancyId, revocation accessGeneration and TERMINAL_OCCUPANCY scope. Persist the operation reference and reconcile its authoritative status using the original operationId after timeout, restart or uncertain response.
+
+Before marking mandatory RADIUS revocation confirmed, validate the authenticated response against the original operation, occupancy, revocation generation and terminal revocation scope. Require all of the following conditions:
+
+- operationKind = REVOCATION
+- revocationScope = TERMINAL_OCCUPANCY
+- operationId matches the persisted revocation operation
+- occupancyId matches the revoked occupancy
+- accessGeneration matches the recorded revocation generation
+- aggregateStatus = COMPLETED
+- execution.phase = COMPLETED
+- execution.executionStatus = SUCCEEDED
+- execution.evidenceValid = true
+- fenceConfirmation.fenceConfirmed = true
+- fenceConfirmation.credentialDisabled = true OR fenceConfirmation.credentialAbsent = true
+
+Reject missing, contradictory, stale or mismatched evidence. A corrective credential revocation cannot satisfy terminal occupancy revocation. HTTP acceptance, operation creation, credential absence without a confirmed fence or disconnect acknowledgement alone cannot establish mandatory completion.
+
+Example successful response excerpt:
+
+```json
+{
+  "success": true,
+  "operationId": "revocation-operation-001",
+  "operationKind": "REVOCATION",
+  "revocationScope": "TERMINAL_OCCUPANCY",
+  "occupancyId": "occupancy-001",
+  "accessGeneration": 11,
+  "aggregateStatus": "COMPLETED",
+  "fenceConfirmation": {
+    "fenceConfirmed": true,
+    "credentialDisabled": true,
+    "credentialAbsent": false
+  },
+  "execution": {
+    "phase": "COMPLETED",
+    "executionStatus": "SUCCEEDED",
+    "evidenceValid": true
+  }
+}
+```
+
+RADIUSDesk independently discovers affected sessions from successful PPSK authentication records and performs targeted best-effort disconnection with bounded retries. Accounting records are supplementary diagnostic evidence.
+
+Offline APs, disconnect timeouts, Disconnect-NAK, unavailable delivery endpoints, skipped unsafe targets and exhausted optional cleanup retries do not prevent mandatory RADIUS revocation completion or reopen a successfully completed revocation operation.
+
+MDU tracks mandatory revocation at operation level. RADIUSDesk remains responsible for per-target discovery, disconnect execution, diagnostics and retries. MDU does not implement a second per-client or per-AP cleanup workflow.
+
+Mandatory revocation completion does not establish physical Wi-Fi session termination or Layer 2 isolation. Preserve independent gateway enforcement, alternative access-path isolation, current authorization and replacement safety checks.
+
+This integration follows the merged RDCore revocation contract and supersedes the #40 lifecycle baseline's wait for optional Wi-Fi disconnect confirmation. All independent authorization and isolation requirements still apply. [Implemented RDCore revocation contract](https://github.com/routerarchitects/rdcore/blob/41904c4adb96a74665dee8d5d91708b36778c956/docs/MDU-RADIUS-Requirements.md#L124-L139).
 
 - With original purchase intent, use targeted `POST /api/v1/commercial-cleanup` with original tenant/root/occupancy, immutable cleanup_key, effective_at/reason, incremented access_generation and original_access_generation, plus target_creation_correlation. Supply known purchase/subscription IDs only when verified to point to that obligation. Correlation suffices before commitment. An uncertain purchase POST is targeted even if lookup currently says absent.
 - With established subscriber Billing scope and definitive no purchase intent, use explicit `no_purchase`, no target or original generation. For an unregistered lease, retain the Billing intent and finish as local confirmed absence only after proving no subscriber/account creation or purchase dispatch can be outstanding. Never synthesize a tenant. If link dispatch was uncertain, reconcile the original subscriber/account and then use the appropriate variant, retaining pending state until account or authoritative absence is known. For a trusted subscriber and already verified Billing scope, an approved future-effective cutoff can be submitted before it is due to cap intervening grants. Preserve that exact effective time/key across scheduling and revocation. In the revocation transaction attach the already scheduled commercial operation to the three-intent cleanup workflow so no duplicate operation is issued. Billing rechecks for intervening obligations at the cutoff.
 - On 202 or 200 persist cleanup ID, poll GET by ID, and check the full binding, business phase, execution status, invalidation_applied, unresolved_remediation and child summaries. GET is read-only. When the ID is unknown after a timeout, retry the same original payload and key to recover it. A timeout, a single lookup miss, an accepted request or an unverified target cannot complete cleanup. Billing resolves potential dispatch and late settlement through the original financial obligation, including cancellations, termination, credit/refund and unresolved remediation. MDU never requests a replacement charge or does provider compensation.
 - `cleanup_target_mismatch` stays intervention-needed with local/network denial intact. Require audited restricted approval and authoritative evidence of Billing's observed same-occupancy obligation/fences. Resubmit the unchanged original cleanup request/key with explicit `corrected_target` carrying purchase_id, target_creation_correlation, original_access_generation, authorization_key and verified subscription_id when known. Conflicting corrections fail closed. Track any original-obligation verification and corrective remediation to confirmation. Never select the current subscription by guess or mutate a replacement resident.
-- Replacement uses new occupancy and subscriber, with network activation blocked until both gateway and RADIUS fence and enforcement confirmations apply to the old generation and current isolation scope. Billing can remain unresolved while replacement activates after both network confirmations. Overall cleanup needs all three, including cleared financial remediation. If enforcement scope changes, reconcile newly unconfirmed targets and protect replacement authorization without rewriting completed history.
+- Replacement uses a distinct occupancy and subscriber. Replacement network activation requires confirmed mandatory RADIUS revocation for the previous occupancy, confirmed gateway fencing and enforcement or independently verified secure isolation, and all current authorization, isolation and stale-intent guards. Pending, failed, skipped or exhausted optional Wi-Fi disconnect cleanup does not independently block replacement activation. Known isolation failures or unverified mandatory isolation requirements remain blocking. Unresolved Billing financial remediation does not delay replacement activation after the required network conditions are satisfied. Overall move-out cleanup requires confirmed gateway cleanup, mandatory RADIUS revocation and Billing commercial cleanup including cleared financial remediation. Optional Wi-Fi cleanup continues independently without reopening mandatory completion. Preserve historical checkpoints and reconcile changes that invalidate required enforcement or isolation evidence.
 
 [Billing cleanup endpoints and status](https://github.com/routerarchitects/mango-billing-service/blob/a923706fb53c03b9cdee58cff68812dc6f3a5f7b/docs/billing/mdu/openapi.yaml) · [cleanup](https://github.com/routerarchitects/mango-billing-service/blob/a923706fb53c03b9cdee58cff68812dc6f3a5f7b/internal/services/mdu_cleanup.go) · [cleanup operations](https://github.com/routerarchitects/mango-billing-service/blob/a923706fb53c03b9cdee58cff68812dc6f3a5f7b/internal/services/mdu_cleanup_worker.go) · [shared workflow worker](https://github.com/routerarchitects/mango-billing-service/blob/a923706fb53c03b9cdee58cff68812dc6f3a5f7b/internal/services/workflow_worker.go) · [MDU-MDU-24](https://github.com/routerarchitects/mango-mdu-service/blob/deffd7cecd0f83e228902b0c200a8a4e31fb3e0d/docs/MDU-Service-Requirements.md).
 
@@ -119,7 +173,7 @@ Use `ApiError` with numeric `ErrorCode`, `ErrorDescription` and optional sanitiz
 1. **Account link first.** Disposable fixture with scoped PMS occupancy, one verified MDU subscriber/association via the approved OWSEC/OWPROV workflow, root operator account and matching Billing country/currency/time zone, MDU-bound Billing credential, stable link key and local store/worker. Use mock Billing and provider responses for ordinary CI. Demonstrate single authorized linkage, crash recovery and revoked-generation denial/cleanup, including no registered tenant. No catalogue or network activation gate is needed for this stage.
 2. **Scoped read-only catalogue.** Confirm owner/target decisions and the OWSUB dual identity boundary. Seed known Billing assignments and approved READY owner bindings in a fixture; enable read-only projection and test move-out from linked/catalogue-visible state. Plan and assignment writes require their separate permissions.
 3. **Purchase and entitlement.** Enable verified setup/checkout, durable single-intent flow and Kafka/GET reconciliation. Exercise move-out before/after commit, pending checkout, late settlement and disputed cleanup with mock contracts. Stage can ingest entitlement while network mutation remains gated.
-4. **Network activation.** Require validated gateway/RADIUS fencing, timed application and isolation contracts and provider/hardware evidence. Exercise move-out during each phase, partial activation and old-generation isolation of replacements. Own-tenant UI exposure follows corresponding stage and OWSUB contract approval.
+4. **Network activation.** Require validated gateway fencing, timed application and isolation contracts, a verified mandatory RADIUS revocation contract and completion evidence, and provider/hardware evidence for independent best-effort Wi-Fi disconnect, cache and roaming behavior. Exercise move-out during each phase, partial activation and old-generation isolation of replacements. Own-tenant UI exposure follows corresponding stage and OWSUB contract approval.
 
 | Owner | Open prerequisite and blocked scope |
 | --- | --- |
@@ -127,7 +181,7 @@ Use `ApiError` with numeric `ErrorCode`, `ErrorDescription` and optional sanitiz
 | OWSEC + OWSUB + MDU | Confirm intended subscriber audience, UUID/revocation semantics, verified registration and signup-correlation/lookup contract and OWSUB credential provisioning/rotation. Gate private self-service or linkage where proof is missing. |
 | Billing + MDU + platform | Provision private TLS and MDU-bound access with Billing key/source allowlist. Agree immutable terms and confirmed owner seed mapping, supported currency, grace and subscriber-assignment policy, including the direct sub-operator limitation. Gate uncertain terms purchases and owner projections. |
 | Billing operations + security | Define dedicated reviewer/correction authority and audit lifecycle, usable provider capabilities, webhook/recovery windows and approved HTTPS action hosts. Gate production corrections and hosted payment until verified. |
-| OWPROV + OWGW + OLG + RADIUSDesk | Confirm policy UUID/application and isolation evidence, downstream generation/order/deadline fencing, credential operation read/atomic outcome and aggregate revocation/evidence contract. Gate activation and confirmed network cleanup. |
+| OWPROV + OWGW + OLG + RADIUSDesk | Confirm policy UUID/application and isolation evidence, downstream generation/order/deadline fencing, credential operation read/atomic outcome and the mandatory RADIUS terminal revocation and completion evidence contract. Validate independent best-effort Wi-Fi disconnect, cache and roaming behavior with gated hardware checks. Gate activation and confirmed network cleanup. |
 | MDU + platform | Finalize logical-to-physical persistence, retention, Kafka topic ACLs/groups and backlog/lag/recovery alerts. Agree private listener and proposed route paths, timeouts, release flags and audience-specific exposure. |
 
 Deployment settings without values: MDU public/private listener TLS and auth, OWSEC/OWPROV discovery/trust, OWSUB caller binding, Billing endpoint/key reference and workload trust, database and workflow lease/retry/retention, authenticated Kafka `billing_lifecycle` and device application groups, synchronized time and approved hosted URL allowlists. Billing settings include `INTERNAL_API_KEY`, `BILLING_ALLOWED_SOURCE_SERVICES`, `LAGO_BASE_URL`, `LAGO_API_KEY`, `LAGO_HMAC_KEY`, `MDU_STRIPE_PROVIDER_CODE`, `MDU_EXCLUSIVE_CUSTOMER_WRITER`, `MDU_SUPPORTED_CURRENCIES`, `MDU_SYSTEM_GRACE_PERIOD_SECONDS`, `MDU_CHECKOUT_TIMEOUT_HOURS`, `MDU_REQUIRE_SUBSCRIBER_ASSIGNMENT`, `MDU_CANCEL_INCOMPLETE_SUPPORTED` and `MDU_TERMINATION_ACTIONS`. Add gateway/RADIUS trust and deadline/isolation settings only at their rollout gate. No real Lago, Stripe, RADIUSDesk or hardware in ordinary CI. [Billing config](https://github.com/routerarchitects/mango-billing-service/blob/a923706fb53c03b9cdee58cff68812dc6f3a5f7b/internal/config/config.go) · [MDU config](https://github.com/routerarchitects/mango-mdu-service/blob/deffd7cecd0f83e228902b0c200a8a4e31fb3e0d/internal/config/config.go).
