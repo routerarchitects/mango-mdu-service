@@ -1170,14 +1170,22 @@ components:
     PurchaseStatus:
       type: object
       additionalProperties: false
-      description: A payment action is optional and returned only while confirmed current and authorized. A
-        payment status never grants network access.
+      description: A payment action is optional and may be returned only for authentication_required while
+        confirmed current and authorized. A payment action or status never grants network access.
       required:
       - purchaseRef
       - planCode
       - currency
       - totalCents
       - status
+      oneOf:
+      - not:
+          required: [paymentAction]
+      - required: [paymentAction]
+        properties:
+          status:
+            type: string
+            enum: [authentication_required]
       properties:
         purchaseRef:
           type: string
