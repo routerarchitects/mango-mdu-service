@@ -1,0 +1,1360 @@
+openapi: 3.0.3
+info:
+  title: Mango MDU Subscriber Billing API
+  version: 0.1.0-draft
+  description: All paths, listener locations and authorization bindings are proposed. Operator routes require
+    a validated OWSEC bearer and exact OWPROV decisions, whose billing permission IDs and interface are open
+    prerequisites. Private OWSUB routes are available only on a restricted listener and require both credentials
+    in the same request. Unknown body fields, identity/scope overrides and undeclared query parameters are
+    rejected. No Billing contract is served to residents.
+externalDocs:
+  description: Pinned private Billing contract for integrators
+  url: https://github.com/routerarchitects/mango-billing-service/blob/a923706fb53c03b9cdee58cff68812dc6f3a5f7b/docs/billing/mdu/openapi.yaml
+tags:
+- name: Operator
+  description: Scoped operator plan and assignment management.
+- name: Private OWSUB
+  description: Private service-to-service projection of authorized resident operations.
+paths:
+  /api/v1/billing/operators/{ownerId}/plans:
+    get:
+      tags:
+      - Operator
+      operationId: listOwnerBillingPlans
+      summary: List owner plans
+      description: Requires the exact OWPROV plan-read decision for the authorized root or direct sub-operator
+        owner. Returns enabled plans with confirmed READY owner bindings.
+      servers:
+      - url: https://mdu-operator.example.invalid
+        description: Proposed Operator listener
+      security:
+      - OperatorBearer: []
+      parameters:
+      - $ref: '#/components/parameters/OwnerId'
+      responses:
+        '200':
+          description: Scoped owner catalogue.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlanList'
+              example:
+                plans:
+                - planCode: resident_monthly_v1
+                  planName: Resident monthly
+                  currency: USD
+                  amountCents: 2500
+                  taxRateBps: 0
+                  uploadKbps: 25000
+                  downloadKbps: 100000
+                  billingCycle: monthly
+                  planType: prepaid
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '500':
+          $ref: '#/components/responses/Error500'
+        '502':
+          $ref: '#/components/responses/Error502'
+        '503':
+          $ref: '#/components/responses/Error503'
+    post:
+      tags:
+      - Operator
+      operationId: createOwnerBillingPlan
+      summary: Create or ensure an owner plan
+      description: Requires the exact OWPROV plan-create decision for the approved owner. Replaying the same
+        key and immutable terms may resume a DRAFT. Success requires a confirmed Billing plan and READY network
+        policy.
+      servers:
+      - url: https://mdu-operator.example.invalid
+        description: Proposed Operator listener
+      security:
+      - OperatorBearer: []
+      parameters:
+      - $ref: '#/components/parameters/OwnerId'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreatePlanRequest'
+            example:
+              planCode: resident_monthly_v1
+              planName: Resident monthly
+              currency: USD
+              amountCents: 2500
+              taxRateBps: 0
+              uploadKbps: 25000
+              downloadKbps: 100000
+      responses:
+        '200':
+          description: Plan creation or same-intent ensure confirmed.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlanResult'
+              example:
+                plan:
+                  planCode: resident_monthly_v1
+                  planName: Resident monthly
+                  currency: USD
+                  amountCents: 2500
+                  taxRateBps: 0
+                  uploadKbps: 25000
+                  downloadKbps: 100000
+                  billingCycle: monthly
+                  planType: prepaid
+                state: READY
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '500':
+          $ref: '#/components/responses/Error500'
+        '502':
+          $ref: '#/components/responses/Error502'
+        '503':
+          $ref: '#/components/responses/Error503'
+  /api/v1/billing/assignments/{targetType}/{targetId}/plans:
+    get:
+      tags:
+      - Operator
+      operationId: listTargetBillingAssignments
+      summary: List assigned plans
+      description: Requires the exact OWPROV assignment-read decision for the typed target. Returns its in-scope
+        enabled MDU plans with a verified owner binding.
+      servers:
+      - url: https://mdu-operator.example.invalid
+        description: Proposed Operator listener
+      security:
+      - OperatorBearer: []
+      parameters:
+      - $ref: '#/components/parameters/TargetType'
+      - $ref: '#/components/parameters/TargetId'
+      responses:
+        '200':
+          description: Scoped assignment view.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlanList'
+              example:
+                plans:
+                - planCode: resident_monthly_v1
+                  planName: Resident monthly
+                  currency: USD
+                  amountCents: 2500
+                  taxRateBps: 0
+                  uploadKbps: 25000
+                  downloadKbps: 100000
+                  billingCycle: monthly
+                  planType: prepaid
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '500':
+          $ref: '#/components/responses/Error500'
+        '502':
+          $ref: '#/components/responses/Error502'
+        '503':
+          $ref: '#/components/responses/Error503'
+    post:
+      tags:
+      - Operator
+      operationId: addTargetBillingAssignments
+      summary: Assign plans to a target
+      description: Requires the exact OWPROV assignment-add decision for this typed target and each plan code.
+        The entire request is validated first. Repeating the same authorized assignment adds no duplicate row.
+      servers:
+      - url: https://mdu-operator.example.invalid
+        description: Proposed Operator listener
+      security:
+      - OperatorBearer: []
+      parameters:
+      - $ref: '#/components/parameters/TargetType'
+      - $ref: '#/components/parameters/TargetId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AssignedPlanCodes'
+            example:
+              planCodes:
+              - resident_monthly_v1
+      responses:
+        '200':
+          description: Requested assignments confirmed.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AssignedPlanCodes'
+              example:
+                planCodes:
+                - resident_monthly_v1
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '500':
+          $ref: '#/components/responses/Error500'
+        '502':
+          $ref: '#/components/responses/Error502'
+        '503':
+          $ref: '#/components/responses/Error503'
+  /api/v1/billing/assignments/{targetType}/{targetId}/plans/{planCode}:
+    delete:
+      tags:
+      - Operator
+      operationId: removeTargetBillingAssignment
+      summary: Remove one plan assignment
+      description: Requires the exact OWPROV assignment-remove decision for the typed target and plan code.
+        Deletion affects future purchase commitments. An authorized repeat succeeds when absence is confirmed.
+      servers:
+      - url: https://mdu-operator.example.invalid
+        description: Proposed Operator listener
+      security:
+      - OperatorBearer: []
+      parameters:
+      - $ref: '#/components/parameters/TargetType'
+      - $ref: '#/components/parameters/TargetId'
+      - $ref: '#/components/parameters/PlanCode'
+      responses:
+        '204':
+          description: The assignment is confirmed absent.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '500':
+          $ref: '#/components/responses/Error500'
+        '502':
+          $ref: '#/components/responses/Error502'
+        '503':
+          $ref: '#/components/responses/Error503'
+  /api/v1/internal/owsub/billing/registration:
+    get:
+      tags:
+      - Private OWSUB
+      operationId: getOwnBillingRegistration
+      summary: Get own registration status
+      description: Requires verified OWSUB service identity and an independently verified MDU subscriber token.
+        A verified own signup can be reported before association. No apartment or former occupancy information
+        is returned.
+      servers:
+      - url: https://mdu-private.example.invalid
+        description: Proposed Private OWSUB listener
+      security:
+      - OWSUBServiceKey: []
+        SubscriberBearer: []
+      responses:
+        '200':
+          description: Own registration phase or authoritative absence.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RegistrationStatus'
+              example:
+                status: LINKING_BILLING
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '500':
+          $ref: '#/components/responses/Error500'
+        '502':
+          $ref: '#/components/responses/Error502'
+        '503':
+          $ref: '#/components/responses/Error503'
+  /api/v1/internal/owsub/billing/plans:
+    get:
+      tags:
+      - Private OWSUB
+      operationId: listOwnEligibleBillingPlans
+      summary: List eligible resident plans
+      description: Requires completed registration and current eligible association. Returns enabled currently
+        assigned monthly prepaid plans with matched owner, currency and READY policy. Eligibility is checked
+        again at purchase.
+      servers:
+      - url: https://mdu-private.example.invalid
+        description: Proposed Private OWSUB listener
+      security:
+      - OWSUBServiceKey: []
+        SubscriberBearer: []
+      responses:
+        '200':
+          description: Eligible catalogue, possibly empty.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlanList'
+              example:
+                plans:
+                - planCode: resident_monthly_v1
+                  planName: Resident monthly
+                  currency: USD
+                  amountCents: 2500
+                  taxRateBps: 0
+                  uploadKbps: 25000
+                  downloadKbps: 100000
+                  billingCycle: monthly
+                  planType: prepaid
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '500':
+          $ref: '#/components/responses/Error500'
+        '502':
+          $ref: '#/components/responses/Error502'
+        '503':
+          $ref: '#/components/responses/Error503'
+  /api/v1/internal/owsub/billing/payment-method:
+    get:
+      tags:
+      - Private OWSUB
+      operationId: getOwnBillingPaymentMethod
+      summary: Check usable payment method
+      description: Requires completed registration and current eligible association. Availability is verified
+        by Billing after browser return.
+      servers:
+      - url: https://mdu-private.example.invalid
+        description: Proposed Private OWSUB listener
+      security:
+      - OWSUBServiceKey: []
+        SubscriberBearer: []
+      responses:
+        '200':
+          description: Authoritative method availability.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentMethodStatus'
+              example:
+                available: true
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '500':
+          $ref: '#/components/responses/Error500'
+        '502':
+          $ref: '#/components/responses/Error502'
+        '503':
+          $ref: '#/components/responses/Error503'
+  /api/v1/internal/owsub/billing/payment-method/setup:
+    post:
+      tags:
+      - Private OWSUB
+      operationId: createOwnBillingPaymentSetup
+      summary: Get a hosted payment method setup URL
+      description: Requires completed registration and current eligible association. No request body. Verify
+        availability before repeating setup. This hosted flow saves a payment method and does not charge a
+        plan fee.
+      servers:
+      - url: https://mdu-private.example.invalid
+        description: Proposed Private OWSUB listener
+      security:
+      - OWSUBServiceKey: []
+        SubscriberBearer: []
+      responses:
+        '200':
+          description: Allowlisted hosted setup URL.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentSetup'
+              example:
+                setupUrl: https://payment.example.invalid/setup
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '500':
+          $ref: '#/components/responses/Error500'
+        '502':
+          $ref: '#/components/responses/Error502'
+        '503':
+          $ref: '#/components/responses/Error503'
+  /api/v1/internal/owsub/billing/purchases:
+    post:
+      tags:
+      - Private OWSUB
+      operationId: createOwnBillingPurchase
+      summary: Commit an eligible resident purchase
+      description: Requires completed registration and current eligible association. A new intent requires
+        eligibility, explicit confirmation of displayed terms and a verified payment method. A matching
+        authorized replay returns the original purchase even after assignment removal. On an uncertain
+        outcome retain the original key and body. MDU first reads Billing by original correlation before
+        any same-intent recovery.
+      servers:
+      - url: https://mdu-private.example.invalid
+        description: Proposed Private OWSUB listener
+      security:
+      - OWSUBServiceKey: []
+        SubscriberBearer: []
+      parameters:
+      - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreatePurchaseRequest'
+            example:
+              planCode: resident_monthly_v1
+              currency: USD
+              amountCents: 2500
+              taxRateBps: 0
+      responses:
+        '201':
+          description: New purchase committed.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PurchaseStatus'
+              example:
+                purchaseRef: 4f056a53-9a23-4c98-80a4-5328a68c1201
+                planCode: resident_monthly_v1
+                status: payment_pending
+                currency: USD
+                totalCents: 2500
+        '200':
+          description: Previously committed purchase recovered.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PurchaseStatus'
+              example:
+                purchaseRef: 4f056a53-9a23-4c98-80a4-5328a68c1201
+                planCode: resident_monthly_v1
+                status: payment_pending
+                currency: USD
+                totalCents: 2500
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '409':
+          $ref: '#/components/responses/Error409'
+        '500':
+          $ref: '#/components/responses/Error500'
+        '502':
+          $ref: '#/components/responses/Error502'
+        '503':
+          $ref: '#/components/responses/Error503'
+  /api/v1/internal/owsub/billing/purchases/{purchaseRef}:
+    get:
+      tags:
+      - Private OWSUB
+      operationId: getOwnBillingPurchase
+      summary: Get own purchase status
+      description: Requires completed registration, current eligible association and ownership of this opaque
+        MDU handle. Hidden foreign handles and unknown handles share the same 404. This read cannot initiate
+        another payment. URLs are returned only for a verified current action.
+      servers:
+      - url: https://mdu-private.example.invalid
+        description: Proposed Private OWSUB listener
+      security:
+      - OWSUBServiceKey: []
+        SubscriberBearer: []
+      parameters:
+      - $ref: '#/components/parameters/PurchaseRef'
+      responses:
+        '200':
+          description: Authorized purchase status.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PurchaseStatus'
+              example:
+                purchaseRef: 4f056a53-9a23-4c98-80a4-5328a68c1201
+                planCode: resident_monthly_v1
+                status: payment_pending
+                currency: USD
+                totalCents: 2500
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '404':
+          $ref: '#/components/responses/Error404'
+        '500':
+          $ref: '#/components/responses/Error500'
+        '502':
+          $ref: '#/components/responses/Error502'
+        '503':
+          $ref: '#/components/responses/Error503'
+  /api/v1/internal/owsub/billing/subscription:
+    get:
+      tags:
+      - Private OWSUB
+      operationId: getOwnBillingSubscription
+      summary: Get own subscription summary
+      description: Requires completed registration and current eligible association. Billing supplies the commercial
+        summary. Confirmed absence is NONE. Dependency failure returns 503.
+      servers:
+      - url: https://mdu-private.example.invalid
+        description: Proposed Private OWSUB listener
+      security:
+      - OWSUBServiceKey: []
+        SubscriberBearer: []
+      responses:
+        '200':
+          description: Independent commercial summary.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SubscriptionSummary'
+              example:
+                status: NONE
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '500':
+          $ref: '#/components/responses/Error500'
+        '502':
+          $ref: '#/components/responses/Error502'
+        '503':
+          $ref: '#/components/responses/Error503'
+  /api/v1/internal/owsub/billing/network:
+    get:
+      tags:
+      - Private OWSUB
+      operationId: getOwnBillingNetworkSummary
+      summary: Get own network availability summary
+      description: Requires completed registration and current eligible association. MDU uses current effective
+        authorization and confirmed enforcement. Unknown readiness is explicit. No credential or live connectivity
+        is returned.
+      servers:
+      - url: https://mdu-private.example.invalid
+        description: Proposed Private OWSUB listener
+      security:
+      - OWSUBServiceKey: []
+        SubscriberBearer: []
+      responses:
+        '200':
+          description: Independent MDU network summary.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/NoStore'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NetworkSummary'
+              example:
+                internetEntitlement: NONE
+                localNetworkEntitlement: NONE
+                provisioningStatus: NOT_STARTED
+                internetReadiness: NOT_READY
+                lanReadiness: NOT_READY
+                gatewayPolicyStatus: NOT_REQUIRED
+        '400':
+          $ref: '#/components/responses/Error400'
+        '401':
+          $ref: '#/components/responses/Error401'
+        '403':
+          $ref: '#/components/responses/Error403'
+        '500':
+          $ref: '#/components/responses/Error500'
+        '502':
+          $ref: '#/components/responses/Error502'
+        '503':
+          $ref: '#/components/responses/Error503'
+components:
+  securitySchemes:
+    OperatorBearer:
+      type: http
+      scheme: bearer
+      description: Original OWSEC operator bearer, validated and delegated to OWPROV for the exact billing
+        action.
+    OWSUBServiceKey:
+      type: apiKey
+      in: header
+      name: X-OWSUB-Service-Key
+      description: Proposed OWSUB-exclusive credential provisioned and rotated for the OWSUB principal on private
+        TLS.
+    SubscriberBearer:
+      type: http
+      scheme: bearer
+      description: Original subscriber bearer, independently verified for authorized MDU use and intended audience.
+  headers:
+    NoStore:
+      description: Required response header.
+      required: true
+      schema:
+        type: string
+        enum:
+        - no-store
+    RequestId:
+      description: Safe request trace, independent of caller identity.
+      schema:
+        type: string
+        maxLength: 128
+  parameters:
+    OwnerId:
+      name: ownerId
+      in: path
+      required: true
+      description: Authoritative root or approved direct sub-operator owner UUID.
+      schema:
+        type: string
+        format: uuid
+        example: 4f056a53-9a23-4c98-80a4-5328a68c1201
+    TargetType:
+      name: targetType
+      in: path
+      required: true
+      description: Exact target resource kind.
+      schema:
+        type: string
+        enum:
+        - property
+        - subscriber
+    TargetId:
+      name: targetId
+      in: path
+      required: true
+      description: Exact authorized target UUID.
+      schema:
+        type: string
+        format: uuid
+        example: 4f056a53-9a23-4c98-80a4-5328a68c1201
+    PlanCode:
+      name: planCode
+      in: path
+      required: true
+      description: Immutable normalized plan code.
+      schema:
+        type: string
+        pattern: ^[a-z0-9_-]+$
+        maxLength: 128
+        example: resident_monthly_v1
+    PurchaseRef:
+      name: purchaseRef
+      in: path
+      required: true
+      description: Opaque MDU purchase handle, scoped to the current subscriber and occupancy.
+      schema:
+        type: string
+        format: uuid
+        example: 4f056a53-9a23-4c98-80a4-5328a68c1201
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: Stable for one immutable authorized intent, including lost-response recovery.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 128
+        pattern: ^\S+$
+        example: sample-intent-01
+  responses:
+    Error400:
+      description: Bad Request
+      headers:
+        Cache-Control:
+          $ref: '#/components/headers/NoStore'
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+          example:
+            ErrorCode: 400
+            ErrorDescription: Invalid parameters or request body.
+    Error401:
+      description: Unauthorized
+      headers:
+        Cache-Control:
+          $ref: '#/components/headers/NoStore'
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+          example:
+            ErrorCode: 401
+            ErrorDescription: Required caller authentication is missing or invalid.
+    Error403:
+      description: Forbidden
+      headers:
+        Cache-Control:
+          $ref: '#/components/headers/NoStore'
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+          example:
+            ErrorCode: 403
+            ErrorDescription: Access denied.
+    Error404:
+      description: Not Found
+      headers:
+        Cache-Control:
+          $ref: '#/components/headers/NoStore'
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+          example:
+            ErrorCode: 404
+            ErrorDescription: Resource not found within the authorized scope.
+    Error409:
+      description: Conflict
+      headers:
+        Cache-Control:
+          $ref: '#/components/headers/NoStore'
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+          example:
+            ErrorCode: 409
+            ErrorDescription: The operation conflicts with current eligibility or recorded intent.
+    Error500:
+      description: Internal Server Error
+      headers:
+        Cache-Control:
+          $ref: '#/components/headers/NoStore'
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+          example:
+            ErrorCode: 500
+            ErrorDescription: The request could not be completed.
+    Error502:
+      description: Bad Gateway
+      headers:
+        Cache-Control:
+          $ref: '#/components/headers/NoStore'
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+          example:
+            ErrorCode: 502
+            ErrorDescription: An authorization decision or dependency response could not be verified.
+    Error503:
+      description: Service Unavailable
+      headers:
+        Cache-Control:
+          $ref: '#/components/headers/NoStore'
+        X-Request-Id:
+          $ref: '#/components/headers/RequestId'
+        Retry-After:
+          description: Optional retry delay in seconds for the same authorized intent.
+          schema:
+            type: integer
+            format: int32
+            minimum: 1
+            maximum: 2147483647
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ApiError'
+          example:
+            ErrorCode: 503
+            ErrorDescription: A dependency or authoritative outcome is temporarily unavailable.
+  schemas:
+    ApiError:
+      type: object
+      additionalProperties: false
+      required:
+      - ErrorCode
+      - ErrorDescription
+      properties:
+        ErrorCode:
+          type: integer
+          format: int32
+          minimum: 400
+          maximum: 599
+        ErrorDescription:
+          type: string
+          minLength: 1
+        ErrorDetails:
+          type: string
+          minLength: 1
+          description: Optional sanitized detail.
+    CreatePlanRequest:
+      type: object
+      additionalProperties: false
+      description: MDU fixes monthly prepaid terms. Omitted grace defers to the approved Billing default. Explicit
+        zero disables grace.
+      required:
+      - planCode
+      - planName
+      - currency
+      - amountCents
+      - taxRateBps
+      - uploadKbps
+      - downloadKbps
+      properties:
+        planCode:
+          type: string
+          pattern: ^[a-z0-9_-]+$
+          maxLength: 128
+          example: resident_monthly_v1
+        planName:
+          type: string
+          minLength: 1
+          maxLength: 128
+        description:
+          type: string
+          maxLength: 1024
+        currency:
+          type: string
+          pattern: ^[A-Z]{3}$
+          example: USD
+        amountCents:
+          type: integer
+          format: int64
+          minimum: 1
+        taxRateBps:
+          type: integer
+          format: int32
+          minimum: 0
+          maximum: 2147483647
+        uploadKbps:
+          type: integer
+          format: int32
+          minimum: 1
+          maximum: 2147483647
+        downloadKbps:
+          type: integer
+          format: int32
+          minimum: 1
+          maximum: 2147483647
+        taxCode:
+          type: string
+          minLength: 1
+          maxLength: 128
+          description: Approved Billing tax code if applicable.
+        gracePeriodSeconds:
+          type: integer
+          format: int32
+          minimum: 0
+          maximum: 2147483647
+    Plan:
+      type: object
+      additionalProperties: false
+      required:
+      - planCode
+      - planName
+      - planType
+      - billingCycle
+      - currency
+      - amountCents
+      - taxRateBps
+      - uploadKbps
+      - downloadKbps
+      properties:
+        planCode:
+          type: string
+          pattern: ^[a-z0-9_-]+$
+          maxLength: 128
+          example: resident_monthly_v1
+        planName:
+          type: string
+          minLength: 1
+        description:
+          type: string
+        planType:
+          type: string
+          enum:
+          - prepaid
+        billingCycle:
+          type: string
+          enum:
+          - monthly
+        currency:
+          type: string
+          pattern: ^[A-Z]{3}$
+          example: USD
+        amountCents:
+          type: integer
+          format: int64
+          minimum: 1
+        taxRateBps:
+          type: integer
+          format: int32
+          minimum: 0
+          maximum: 2147483647
+        uploadKbps:
+          type: integer
+          format: int32
+          minimum: 1
+          maximum: 2147483647
+        downloadKbps:
+          type: integer
+          format: int32
+          minimum: 1
+          maximum: 2147483647
+    PlanList:
+      type: object
+      additionalProperties: false
+      required:
+      - plans
+      properties:
+        plans:
+          type: array
+          items:
+            $ref: '#/components/schemas/Plan'
+    PlanResult:
+      type: object
+      additionalProperties: false
+      required:
+      - plan
+      - state
+      properties:
+        plan:
+          $ref: '#/components/schemas/Plan'
+        state:
+          type: string
+          enum:
+          - READY
+    AssignedPlanCodes:
+      type: object
+      additionalProperties: false
+      required:
+      - planCodes
+      properties:
+        planCodes:
+          type: array
+          items:
+            type: string
+            pattern: ^[a-z0-9_-]+$
+            maxLength: 128
+            example: resident_monthly_v1
+          minItems: 1
+          maxItems: 100
+          uniqueItems: true
+    RegistrationStatus:
+      type: object
+      additionalProperties: false
+      description: Execution status describes the durable workflow when disclosable. NONE and REVOKED are authorization-aware
+        projections.
+      required:
+      - status
+      properties:
+        status:
+          type: string
+          enum:
+          - NONE
+          - CREATING_SIGNUP
+          - AWAITING_VERIFICATION
+          - ASSOCIATING_SUBSCRIBER
+          - LINKING_BILLING
+          - COMPLETED
+          - REVOKED
+        executionStatus:
+          type: string
+          enum:
+          - RUNNABLE
+          - RUNNING
+          - WAITING
+          - RETRY_PENDING
+          - FAILED
+          - CANCELLED
+          - SUCCEEDED
+    PaymentMethodStatus:
+      type: object
+      additionalProperties: false
+      required:
+      - available
+      properties:
+        available:
+          type: boolean
+    PaymentSetup:
+      type: object
+      additionalProperties: false
+      description: Hosted setup URL is sensitive.
+      required:
+      - setupUrl
+      properties:
+        setupUrl:
+          type: string
+          format: uri
+          pattern: ^https://
+    CreatePurchaseRequest:
+      type: object
+      additionalProperties: false
+      description: The client confirms the displayed terms. All commercial identity and occupancy fields are
+        server-derived.
+      required:
+      - planCode
+      - currency
+      - amountCents
+      - taxRateBps
+      properties:
+        planCode:
+          type: string
+          pattern: ^[a-z0-9_-]+$
+          maxLength: 128
+          example: resident_monthly_v1
+        currency:
+          type: string
+          pattern: ^[A-Z]{3}$
+          example: USD
+        amountCents:
+          type: integer
+          format: int64
+          minimum: 1
+        taxRateBps:
+          type: integer
+          format: int32
+          minimum: 0
+          maximum: 2147483647
+    PurchaseRedirectAction:
+      type: object
+      additionalProperties: false
+      required:
+      - type
+      - url
+      properties:
+        type:
+          type: string
+          enum:
+          - redirect_to_url
+        url:
+          type: string
+          format: uri
+          pattern: ^https://
+    UnsupportedPurchaseAction:
+      type: object
+      additionalProperties: false
+      required:
+      - type
+      - reason
+      properties:
+        type:
+          type: string
+          enum:
+          - unsupported
+        reason:
+          type: string
+          enum:
+          - unsupported_payment_authentication
+    PurchasePaymentAction:
+      oneOf:
+      - $ref: '#/components/schemas/PurchaseRedirectAction'
+      - $ref: '#/components/schemas/UnsupportedPurchaseAction'
+    PurchaseStatus:
+      type: object
+      additionalProperties: false
+      description: A payment action is optional and returned only while confirmed current and authorized. A
+        payment status never grants network access.
+      required:
+      - purchaseRef
+      - planCode
+      - currency
+      - totalCents
+      - status
+      properties:
+        purchaseRef:
+          type: string
+          format: uuid
+          example: 4f056a53-9a23-4c98-80a4-5328a68c1201
+        planCode:
+          type: string
+          pattern: ^[a-z0-9_-]+$
+          maxLength: 128
+          example: resident_monthly_v1
+        currency:
+          type: string
+          pattern: ^[A-Z]{3}$
+          example: USD
+        totalCents:
+          type: integer
+          format: int64
+          minimum: 1
+        status:
+          type: string
+          enum:
+          - committed
+          - payment_pending
+          - authentication_required
+          - completed
+          - cancelled
+          - expired
+          - failed
+          - invalidated
+        paymentAction:
+          $ref: '#/components/schemas/PurchasePaymentAction'
+    NoSubscription:
+      type: object
+      additionalProperties: false
+      required:
+      - status
+      properties:
+        status:
+          type: string
+          enum:
+          - NONE
+    PresentSubscription:
+      type: object
+      additionalProperties: false
+      required:
+      - status
+      - billingStatus
+      - processingState
+      - currentPlanCode
+      properties:
+        status:
+          type: string
+          enum:
+          - pending
+          - active
+          - cancelled
+          - terminated
+          - failed
+          - incomplete
+        billingStatus:
+          type: string
+          enum:
+          - active
+          - disabled
+          - cancelled
+          - suspended
+          - past_due
+          - deleted
+        processingState:
+          type: string
+          enum:
+          - NONE
+          - SCHEDULED_CHANGE
+          - APPLYING_CHANGE
+          - SCHEDULED_CANCELLATION
+          - RECONCILING
+          - FAILED
+        currentPlanCode:
+          type: string
+          pattern: ^[a-z0-9_-]+$
+          maxLength: 128
+          example: resident_monthly_v1
+        pendingPlanCode:
+          type: string
+          pattern: ^[a-z0-9_-]+$
+          maxLength: 128
+          example: resident_monthly_v1
+        activatedAt:
+          type: string
+          format: date-time
+        effectiveAt:
+          type: string
+          format: date-time
+        scheduledCancellationAt:
+          type: string
+          format: date-time
+    SubscriptionSummary:
+      oneOf:
+      - $ref: '#/components/schemas/NoSubscription'
+      - $ref: '#/components/schemas/PresentSubscription'
+    NetworkSummary:
+      type: object
+      additionalProperties: false
+      description: Commercial deadlines are independent of readiness. NOT_STARTED requires confirmed absence
+        of an activation workflow.
+      required:
+      - internetEntitlement
+      - localNetworkEntitlement
+      - provisioningStatus
+      - internetReadiness
+      - lanReadiness
+      - gatewayPolicyStatus
+      properties:
+        internetEntitlement:
+          type: string
+          enum:
+          - NONE
+          - PENDING
+          - ACTIVE
+          - SUSPENDED
+          - TERMINATED
+          - EXPIRED
+          - UNKNOWN
+        localNetworkEntitlement:
+          type: string
+          enum:
+          - NONE
+          - AUTHORIZED
+          - REVOKED
+          - UNKNOWN
+        provisioningStatus:
+          type: string
+          enum:
+          - NOT_STARTED
+          - PENDING
+          - PROVISIONING_GATEWAY
+          - PROVISIONING_RADIUS
+          - COMPLETED
+          - UNKNOWN
+        executionStatus:
+          type: string
+          enum:
+          - RUNNABLE
+          - RUNNING
+          - WAITING
+          - RETRY_PENDING
+          - FAILED
+          - CANCELLED
+          - SUCCEEDED
+        internetReadiness:
+          type: string
+          enum:
+          - READY
+          - NOT_READY
+          - UNCONFIRMED
+        lanReadiness:
+          type: string
+          enum:
+          - READY
+          - NOT_READY
+          - UNCONFIRMED
+        gatewayPolicyStatus:
+          type: string
+          enum:
+          - NOT_REQUIRED
+          - PENDING
+          - APPLYING_POLICY
+          - CONFIRMED
+          - UNCONFIRMED
+        paidUntil:
+          type: string
+          format: date-time
+        gracePeriodSeconds:
+          type: integer
+          format: int32
+          minimum: 0
+          maximum: 2147483647
+        accessValidUntil:
+          type: string
+          format: date-time

@@ -1,0 +1,269 @@
+Mango MDU subscriber billing and RBAC
+Proposed end-to-end workflow
+Companions: spec.md, mango-mdu-openapi.yaml, testcases.md
+Source pins: MDU deffd7cecd0f83e228902b0c200a8a4e31fb3e0d
+             Billing a923706fb53c03b9cdee58cff68812dc6f3a5f7b
+
+1. Accept a verified occupancy (TC-MDU-BILL-001, TC-MDU-BILL-002)
+   The PMS caller authenticates as a dedicated workload scoped to the OWPROV
+   property and apartment. MDU verifies the external occupancy reference,
+   approved email, effective dates, idempotency key and expected PMS
+   version/ETag. Persist one eligible occupancy with immutable occupancyId,
+   MDU-owned accessGeneration and separate PMS concurrency version.
+   Activate a PENDING occupancy only when due and eligible. Missing or invalid
+   scope, stale PMS write or conflicting occupant stops the operation. A
+   benign lease extension or metadata edit does not change generation.
+   Exit when the authorized occupancy state and retry result are durable.
+
+2. Resolve and verify the resident (TC-MDU-BILL-003 through TC-MDU-BILL-006)
+   The authorized initiating service presents scoped pre-auth workflow proof.
+   MDU rechecks onboarding context, apartment, active occupancy and approved
+   email. New signup using an existing identity is rejected. Persist the
+   original registration reference, signup intent, occupancyId and generation
+   in CREATING_SIGNUP before sending to OWPROV. OWPROV and OWSEC preserve the
+   reference across signup and email/password verification. After confirming
+   original references, advance to AWAITING_VERIFICATION. Persist an early,
+   duplicate or out-of-order completion event or its reconciliation work
+   before acknowledging the offset. Recover by original reference when the
+   response/event is missing, not by email. USER_CREATED, email verification
+   alone or an uncorrelated completion cannot advance registration.
+   Confirm authoritative OWSEC verification/password setup and OWPROV MDU
+   profile/root then commit evidence with ASSOCIATING_SUBSCRIBER. Recheck
+   occupancy and generation and commit the association plus Billing intent
+   atomically with LINKING_BILLING. Status before association may be returned
+   by verified own signup UUID or narrowly scoped pre-auth proof on its own
+   boundary with no former-home or third-party data. If authorization changes,
+   cancel granting work and reconcile possible original side effects.
+
+3. Link the Billing account (TC-MDU-BILL-006 through TC-MDU-BILL-009)
+   The MDU worker claims LINKING_BILLING. Revalidate verified signup,
+   association, subscriber type, root, current occupancy and generation.
+   Send POST /api/v1/billing/accounts with tenant_id (subscriber UUID),
+   entity_type=subscriber, parent_tenant_id (root operator), customer_name,
+   customer_email, customer_country (actual country), billing_currency and
+   billing_timezone. Preserve the exact link body and Idempotency-Key.
+   For each Billing request set X-Internal-API-Key from Billing configuration,
+   X-Source-Service=mdu-service, X-Actor-Type=service, X-Actor-Id from verified
+   context, X-Request-Id for tracing and X-Tenant-Id for the target. Never
+   forward the subscriber bearer. Billing reserves one account, reconciles
+   the original provider customer and confirms configured payment linkage.
+   A provisional account response or dependency outage leaves linkage pending.
+   After a crash, repeat the original idempotent ensure under a new claim
+   only while authorized. Recheck authorization in the transaction that
+   records confirmed linkage and COMPLETED. A late successful link after
+   revocation is evidence for cleanup and cannot restore the association.
+   This stage exits at one fully linked account or fenced unresolved/confirmed
+   cleanup. It requires neither gateway nor payment.
+
+4. Authorize and publish operator plans (TC-MDU-BILL-010 through TC-MDU-BILL-016)
+   The operator presents the original validated OWSEC bearer. Resolve root,
+   direct sub-operator, property and venue distinctly. Ask OWPROV for the
+   exact billing action and owner or typed target scope. Pass the original
+   bearer with the supported OWPROV internal transport headers. Invalid or
+   absent bearer, missing permission, ambiguous resource binding or a
+   device/overview allow stops the operation without a Billing call.
+   Plan read uses the approved owner UUID as Billing tenant and projects
+   confirmed MDU owner/code bindings. Plan create persists DRAFT plus approved
+   owner, immutable code, key, caps and immutable comparison terms, then
+   POSTs /api/v1/billing/plans with prepaid/monthly commercial fields.
+   A confirmed matching create/ensure advances to READY. Timeout or crash
+   leaves DRAFT and resumes the same code/key after fresh operator authorization. Changed
+   intent conflicts and requires a new code.
+   Assignment read/add/remove each requires its own exact OWPROV decision.
+   Scope the assigned-plans call to the property or subscriber target UUID.
+   Validate each code and compatible owner, enabled state, currency and READY
+   policy. Billing owns the rows. A direct sub-operator's plan may be sold at
+   its own property's direct scope; subscriber-level assignment of that plan
+   is unsupported for root-parented subscribers. No implicit sibling or venue
+   delegation. Assignment removal never cancels an accepted purchase.
+   Exit after the authorized projection or confirmed Billing write.
+
+5. Read the resident catalogue and separate summaries (TC-MDU-BILL-017 through TC-MDU-BILL-022)
+   OWSUB supplies its dedicated bound service credential and the original
+   subscriber bearer on the private listener. MDU independently checks OWSEC
+   audience, issuer, revocation/expiry and UUID; OWPROV authoritative MDU
+   subscriber type and root; and current MDU association and generation.
+   Derive all IDs from verified context. Reject credential substitution,
+   header/body spoofing, foreign scope, Residential crossover and access after
+   effective move-out. Reauthorize status and replays, including URL access.
+   Return only enabled property-assigned monthly prepaid plans with matching
+   owner/currency and READY network policy. Intersect subscriber assignment
+   if required. Empty confirmed catalogue is 200 with an empty list;
+   unavailable dependencies are 503. Subscription status reads use Billing
+   and distinguish confirmed NONE from outage. Network summary comes from MDU
+   eligibility, effective entitlement, policy application and LAN evidence.
+   Confirmed absence yields NONE/NONE/NOT_STARTED for internet/LAN/provisioning;
+   pending or unknown evidence never implies readiness or live connectivity.
+
+6. Set up a payment method (TC-MDU-BILL-023, TC-MDU-BILL-024)
+   Reauthorize both identities and scope. GET method availability through
+   Billing. If absent, POST the private Billing payment-methods/registration
+   endpoint and return only the verified allowlisted HTTPS hosted setup URL.
+   OWSUB sends the browser there. Setup saves a method without a plan fee.
+   On return, query availability again. A failed or uncertain setup keeps
+   availability unknown until verified; a repeat setup follows that check.
+   Do not accept payment data, OTP or browser return as verified state.
+   Exit after authoritative method availability and explicit Pay & Subscribe.
+
+7. Persist and commit one purchase (TC-MDU-BILL-025 through TC-MDU-BILL-033)
+   Check both identities, completed registration, current occupancy/root and
+   generation. Under local serialization first resolve the scoped key against
+   any original intent. Reauthorize ownership and match the immutable request
+   before returning an accepted replay. Only an uncommitted/new intent must
+   recheck READY policy, assigned plan, displayed terms and usable method.
+   Before sending a new intent, persist the MDU
+   purchase handle, original verified actor ID, subscriber, root, property,
+   plan/terms, occupancyId/generation, server correlation and Idempotency-Key.
+   Send POST /api/v1/billing/purchases with the original actor and key, plus
+   exactly these body fields: tenant_id, property_tenant_id, operator_id,
+   plan_code, purchase_correlation_id, occupancy_id, access_generation.
+   Billing repeats current eligibility under its commitment/removal locks
+   and commits price, tax, grace and original binding before provider work.
+   201 is new commitment, 200 is matching accepted replay. An accepted replay
+   keeps original terms even after plan removal. Removal before commitment,
+   mismatched intent, active/busy purchase, missing method or effective
+   revocation produces a bounded conflict outcome. After MDU authority or
+   occupancy is lost, report denial and leave worker reconciliation separate.
+   If the response is lost, returns 503 or is inconsistent, retain unresolved
+   intent. GET /api/v1/billing/purchases?purchase_correlation_id=<original>
+   with original actor/tenant before any POST recovery. A matching read
+   recovers commitment or pending/completed status without provider mutation.
+   A verified 404 is absence only at read time. Recheck fence and eligibility
+   for uncommitted intent and, if still allowed, use the same original POST,
+   payload, key and correlation. For unresolved GET errors, back off and
+   retain the original intent; never mint a second key or payment to recover.
+   On restart acquire a new claim and start from the recorded checkpoint.
+   A revoked intent is read-only with respect to purchase and uses cleanup.
+
+8. Handle purchase authentication and late results (TC-MDU-BILL-030 through TC-MDU-BILL-034)
+   Persist verified purchase status. Billing can return an authentication
+   redirect for the original provider attempt, pending, unsupported, expired,
+   cancelled, failed, invalidated or completed. Disclose a redirect only while
+   current, verified, allowlisted and authorized for the owning subscriber.
+   Unsupported has no URL and remains unresolved. Drop expired, superseded,
+   uncertain and revoked URLs. Reconcile pending with read-only correlation
+   lookup and bounded backoff. A browser return or late Billing callback
+   never grants access. After definitive closure a new purchase is possible
+   only if Billing and current eligibility allow it. Billing alone handles
+   collection, scheduled retry, expiry and exact settlement verification.
+   Exit when a scoped authoritative purchase status is available or durably
+   unresolved. Network authorization requires the next steps.
+
+9. Accept commercial entitlement and recover the projection (TC-MDU-BILL-035 through TC-MDU-BILL-041)
+   The dedicated MDU group reads only authenticated Billing lifecycle v1 on
+   billing_lifecycle with key equal to tenantId. Validate flat schema, eventId,
+   resourceVersion, UTC effective time, status/deadlines and version lists.
+   Correlate root, purchase ID/correlation, subscription version, plan and
+   original occupancy/generation. If an event arrives before the purchase
+   checkpoint, persist it and recover the original binding with the stored
+   actor, without granting access. Commit deduplication, state and work or
+   quarantine/reconciliation intent before acknowledging offsets.
+   Duplicate/stale results cannot grant or extend access. Future transitions
+   remain pending. Cancel only superseded/cancelled versions and reconcile
+   their work. Check the absolute deadline and do not apply a future version
+   early. At restart, gaps, deadline or ambiguity, GET the subscriber
+   entitlement snapshot. Require scope, version adequate for the gap,
+   effective current record and complete valid pending set. Replace local
+   scheduling with authoritative evidence. For historical PPSK recovery use
+   include_history=true, purchase_correlation_id and resource_version.
+   History supports only original operation proof, never a new grant.
+   Exit with an eligible current entitlement and durable activation intent,
+   or explicitly no grant/unknown reconciliation. Subscription summary
+   status remains independent of network availability.
+
+10. Confirm network policy before initial PPSK (TC-MDU-BILL-042 through TC-MDU-BILL-050)
+    In PENDING confirm occupancy, effective ACTIVE commercial deadline, READY
+    policy and safe isolation of wired, onboarding/default credential and
+    old-resident session/cache paths. Persist desired policy, stable operation,
+    real apartment VLAN/venue and gateway serial under PROVISIONING_GATEWAY.
+    OWPROV submits policy through OWGW. Check actual applied uCentral UUID,
+    exact desired policy and generation with persistent application progress
+    before offset acknowledgement. Stale/unknown application or loss of
+    isolation keeps fail-closed forwarding and blocks PPSK.
+    Revalidate scope, entitlement and deadline immediately before persisting
+    and dispatching the one PROVISIONING_RADIUS operation. Bind operation ID
+    to occupancy/generation, VLAN, original Billing version/deadline and
+    gateway/isolation evidence. RADIUS checks authorization at mutation and
+    commits credential and read-only outcome evidence atomically. If the
+    response is lost, read the same operation after restart or expiry; never
+    recreate from silence. After expiry, authoritative proof of authorized
+    prior creation can complete historical activation with current LAN,
+    occupancy, isolation and active credential confirmation. Definitive
+    absence waits for newly valid authorization. Ambiguity stays pending or
+    requires corrective enforcement and exposes no credential. Exit
+    COMPLETED/SUCCEEDED only with durable required confirmations.
+
+11. Maintain independent internet and LAN states (TC-MDU-BILL-039 through TC-MDU-BILL-041, TC-MDU-BILL-048 through TC-MDU-BILL-050)
+    On effective renewal or plan change, run an independent gateway-only
+    operation with the current committed deadline and policy; leave the
+    completed initial workflow and authorized PPSK in place. Suppress stale
+    applied results and future renewals until they become effective and
+    eligible. Paid time and grace are reporting values; accessValidUntil
+    controls absolute denial, even after cloud loss/reboot. Failed collection
+    does not shorten a valid paid interval. On expiry, suspension or
+    termination block internet; retain LAN only under valid occupancy, LAN
+    policy and proven initial credential authorization. If the policy or
+    physical enforcement is unconfirmed, report it explicitly and reconcile.
+    An unresolved original PPSK operation is read back before any later
+    entitlement authorizes a fresh mutation. Revocation overrides both paths.
+
+12. Commit due move-out and dispatch independent cleanup (TC-MDU-BILL-051 through TC-MDU-BILL-059)
+    A scoped PMS revocation, expiry, administration or replacement becomes
+    effective only at its authoritative cutoff. Persist future work; where
+    a future Billing cutoff can be scoped to verified account/obligation
+    evidence, submit the original future-effective cleanup once and retain
+    its key for reconciliation. Link that operation to the commercial intent at
+    revocation. At the cutoff use one local transaction:
+    set REVOKED, increment accessGeneration once, invalidate association and
+    grants, cancel unfinished granting work and record gateway, RADIUS and
+    Billing cleanup intents. Duplicate triggers reuse that generation and
+    those intents. Access is denied even if cleanup is delayed.
+    Gateway and RADIUS dispatch their terminal fences for the old occupancy
+    and revocation generation even without an existing policy or PPSK. Each
+    confirms its fence and actual denial/absence or verified isolation.
+    RADIUSDesk owns targeted session disconnect and applicable AP/cache
+    enforcement. Persist operation-level confirmations independently.
+    Billing has an independent worker. If a purchase might have dispatched,
+    POST /api/v1/commercial-cleanup with target_creation_correlation and
+    original_access_generation, plus original tenant/root/occupancy, stable
+    cleanup_key, newer access_generation, effective_at and reason. Add only
+    verified matching purchase/subscription IDs. Without purchase intent,
+    send explicit no_purchase for a verified in-scope Billing subscriber,
+    omitting all target references and original generation. For an
+    unregistered lease with proof no link or purchase was dispatched, close
+    commercial work as local confirmed absence. An uncertain link first
+    reconciles the original account. Never fabricate a tenant or use the
+    replacement subscriber for cleanup.
+
+13. Recover move-out and unblock replacement (TC-MDU-BILL-054 through TC-MDU-BILL-061)
+    Retry only unresolved operations with original IDs and newer worker
+    claims. If Billing initiation returns 202/200, persist cleanup ID and
+    poll GET /api/v1/commercial-cleanup/{cleanup_id}; if ID was lost, replay
+    the exact original POST/key to recover it. Check invalidation_applied,
+    business_phase, execution_status, child results and unresolved_remediation.
+    A miss, HTTP acceptance or one successful sibling is insufficient.
+    For cleanup_target_mismatch, keep scope fenced, record intervention and
+    require audited approval for the exact observed same-occupancy correction.
+    Keep the original cleanup payload and key. Add corrected_target with
+    the approved purchase_id, target_creation_correlation,
+    original_access_generation, authorization_key and verified subscription_id
+    when known. Deny competing or foreign targets.
+    Billing owns late settlement/financial compensation and confirms the
+    original and any permitted corrected obligations.
+    Replacement has distinct occupancy/subscriber. Activate it only after
+    both network fences and actual enforcement or verified isolation of the
+    old generation are confirmed. Waiting for financial remediation does
+    not delay that network exit. Overall cleanup completes only after all
+    three requirements are confirmed. Changed enforcement scope reopens
+    reconciliation work while preserving historical checkpoints and
+    protecting unrelated residents.
+
+14. Deliver in gates (TC-MDU-BILL-062 through TC-MDU-BILL-067)
+    Start with a disposable authorized account-link fixture (move-out before,
+    during and after linkage). Next enable scoped read-only catalogue (revoke
+    visible eligibility on move-out). Then enable purchase/entitlement
+    (reconcile move-out before acknowledgement, during checkout and after
+    settlement). Finally enable network activation (verify old-generation
+    isolation and replacement gates). Use deterministic mocks/contracts for
+    ordinary CI. Live provider/session/cache/hardware behavior requires a
+    separately approved environment and checklist. All cases are unexecuted.
